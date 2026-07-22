@@ -1,0 +1,96 @@
+@import "tailwindcss";
+
+/*
+ * Sistema de colores centralizado.
+ * Todo dentro de @theme genera automáticamente utilidades de Tailwind
+ * (bg-*, text-*, border-*, ring-*, divide-*, from-*, via-*, to-*).
+ * Cambiar un valor acá actualiza todos los lugares que usan esa utilidad.
+ */
+@theme {
+  /* Marca */
+  --color-primary: #2563eb;
+  --color-primary-hover: #1d4ed8;
+  --color-primary-bg: #eff6ff;
+  --color-primary-border: #60a5fa;
+  --color-primary-ring: #dbeafe;
+
+  --color-sidebar: #1e293b;
+
+  /* Neutros (jerarquía de texto, bordes y superficies) */
+  --color-ink: #0f172a;
+  --color-text: #334155;
+  --color-muted: #64748b;
+  --color-faint: #94a3b8;
+  --color-border: #e2e8f0;
+  --color-border-strong: #cbd5e1;
+  --color-surface: #ffffff;
+  --color-surface-muted: #f8fafc;
+  --color-surface-strong: #f1f5f9;
+  --color-overlay: rgb(15 23 42 / 50%);
+
+  /* Estados semánticos (éxito / error / advertencia / info) */
+  --color-success: #059669;
+  --color-success-soft: #10b981;
+  --color-success-bg: #ecfdf5;
+  --color-success-border: #a7f3d0;
+  --color-error: #dc2626;
+  --color-error-soft: #ef4444;
+  --color-error-bg: #fef2f2;
+  --color-error-border: #fecaca;
+  --color-warning: #d97706;
+  --color-warning-soft: #f59e0b;
+  --color-warning-bg: #fffbeb;
+  --color-info: #2563eb;
+  --color-info-soft: #3b82f6;
+  --color-info-bg: #eff6ff;
+  --color-info-border: #bfdbfe;
+
+  /* Estados de deuda de un abonado */
+  --color-sin-deuda: #6b7280;
+  --color-sin-deuda-bg: #f3f4f6;
+  --color-al-dia: #059669;
+  --color-al-dia-bg: #ecfdf5;
+  --color-deuda-1: #d97706;
+  --color-deuda-1-bg: #fffbeb;
+  --color-deuda-2: #ea580c;
+  --color-deuda-2-bg: #fff7ed;
+  --color-deuda-3: #dc2626;
+  --color-deuda-3-bg: #fef2f2;
+
+  /* Series de gráficos */
+  --color-chart-facturado: #2563eb;
+  --color-chart-cobrado: #eb6834;
+
+  /* Alias de compatibilidad con nombres previos */
+  --color-fondo: #f8fafc;
+  --color-fondo-alt: #f1f5f9;
+  --color-borde: #e2e8f0;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+:root {
+  font-family: "Inter", system-ui, sans-serif;
+}
+
+body {
+  margin: 0;
+  background-color: var(--color-surface-muted);
+  color: var(--color-ink);
+}
+
+#root {
+  min-height: 100vh;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-thumb {
+  background-color: var(--color-border-strong);
+  border-radius: 9999px;
+}
