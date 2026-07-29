@@ -3,7 +3,6 @@ import { LogOut, Menu } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import BadgeRol from "@/components/ui/BadgeRol";
 import { NAV_ITEMS } from "@/components/layout/navItems";
-import { sucursales } from "@/data/mock";
 
 interface HeaderProps {
   onAbrirMenu: () => void;
@@ -26,7 +25,6 @@ export default function Header({ onAbrirMenu }: HeaderProps) {
   const { usuario, logout } = useAuth();
   const location = useLocation();
   const titulo = obtenerTitulo(location.pathname);
-  const sucursal = sucursales.find((s) => s.id === usuario?.sucursalId);
 
   if (!usuario) return null;
 
@@ -47,7 +45,7 @@ export default function Header({ onAbrirMenu }: HeaderProps) {
       <div className="flex items-center gap-3">
         <span className="hidden text-sm font-medium text-text sm:inline">{usuario.nombre}</span>
         <div className="hidden sm:block">
-          <BadgeRol rol={usuario.rol} sucursalNombre={sucursal?.nombre} />
+          <BadgeRol rol={usuario.rol} />
         </div>
         <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary-ring text-xs font-semibold text-primary-hover">
           {obtenerIniciales(usuario.nombre)}

@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   CreditCard,
   Landmark,
+  Loader2,
   Lock,
   User,
   Wallet,
@@ -16,11 +17,11 @@ import {
 import { useAbonado } from "@/hooks/useAbonado";
 import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/context/ToastContext";
-import { sucursales } from "@/data/mock";
+import { apiGet, apiPost, ApiError } from "@/lib/api";
 import { formatPeriodo, formatPesos } from "@/utils/format";
 import BadgeEstado from "@/components/ui/BadgeEstado";
 import EstadoVacio from "@/components/ui/EstadoVacio";
-import type { PeriodoAbonado } from "@/types";
+import type { Configuracion, PeriodoAbonado, Sucursal } from "@/types";
 
 type MetodoPago = "efectivo" | "banco" | "tarjeta";
 
@@ -41,18 +42,55 @@ function formatMonto(valor: number): string {
   }).format(valor);
 }
 
+function parsearMonto(texto: string): number {
+  const limpio = texto.replace(/\./g, "").replace(",", ".");
+  const numero = parseFloat(limpio);
+  return Number.isNaN(numero) ? 0 : Math.round(numero);
+}
+
+function calcularMontoConRecargo(config: Configuracion, fecha: Date): number {
+  const dia = fecha.getDate();
+  let monto = config.montoMensual;
+
+  if (dia >= config.recargoDia1) monto += config.recargoMonto1;
+  if (dia >= config.recargoDia2) monto += config.recargoMonto2;
+  if (dia >= config.recargoDia3) monto += config.recargoMonto3;
+
+  return monto;
+}
+
 export default function RegistrarPagoPage() {
-  const { abonado, accesoPermitido } = useAbonado();
+  const { abonado, cargando, accesoPermitido } = useAbonado();
   const { esAdmin } = useAuth();
   const { mostrarToast } = useToast();
   const navigate = useNavigate();
 
+  const [sucursal, setSucursal] = useState<Sucursal | null>(null);
+  const [enviando, setEnviando] = useState(false);
+  const [config, setConfig] = useState<Configuracion | null>(null);
+
+  useEffect(() => {
+    if (!esAdmin || !abonado) {
+      setSucursal(null);
+      return;
+    }
+    apiGet<Sucursal[]>("/sucursales")
+      .then((lista) => setSucursal(lista.find((s) => s.id === abonado.sucursalId) ?? null))
+      .catch(() => setSucursal(null));
+  }, [esAdmin, abonado]);
+
+  useEffect(() => {
+    apiGet<Configuracion>("/configuracion")
+      .then(setConfig)
+      .catch(() => setConfig(null));
+  }, []);
+
   const periodosPendientes = useMemo(
-    () => (abonado ? abonado.historial.filter((p) => p.saldo > 0) : []),
+    () => (abonado ? abonado.historial.filter((p) => p.saldo > 0 && !p.fechaPago) : []),
     [abonado]
   );
   const periodosPagados = useMemo(
-    () => (abonado ? abonado.historial.filter((p) => p.saldo === 0) : []),
+    () => (abonado ? abonado.historial.filter((p) => p.saldo === 0 || !!p.fechaPago) : []),
     [abonado]
   );
 
@@ -68,17 +106,44 @@ export default function RegistrarPagoPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [abonado?.id]);
 
+  const hoy = new Date();
+
+  const periodoMasReciente = useMemo(() => {
+    const seleccionadosPendientes = periodosPendientes.filter((p) => seleccionados.has(clavePeriodo(p)));
+    if (seleccionadosPendientes.length === 0) return null;
+    return [...seleccionadosPendientes].sort((a, b) => b.anio - a.anio || b.mes - a.mes)[0];
+  }, [periodosPendientes, seleccionados]);
+
+  const mesActualConRecargo = useMemo(() => {
+    if (!config || !periodoMasReciente) return null;
+    return calcularMontoConRecargo(config, hoy);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [periodoMasReciente, config]);
+
   const subtotal = useMemo(
     () =>
       periodosPendientes
         .filter((p) => seleccionados.has(clavePeriodo(p)))
-        .reduce((acc, p) => acc + p.importeFacturado, 0),
-    [periodosPendientes, seleccionados]
+        .reduce((acc, p) => {
+          const esElMasReciente = config && periodoMasReciente && clavePeriodo(p) === clavePeriodo(periodoMasReciente);
+          return acc + (esElMasReciente ? calcularMontoConRecargo(config, hoy) : p.importeFacturado);
+        }, 0),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [periodosPendientes, seleccionados, config, periodoMasReciente]
   );
 
   useEffect(() => {
     setMonto(formatMonto(subtotal));
   }, [subtotal]);
+
+  if (cargando) {
+    return (
+      <div className="flex items-center justify-center gap-2 py-20 text-muted">
+        <Loader2 size={18} className="animate-spin" />
+        Cargando abonado...
+      </div>
+    );
+  }
 
   if (!abonado || !accesoPermitido) {
     return (
@@ -94,7 +159,6 @@ export default function RegistrarPagoPage() {
     );
   }
 
-  const sucursal = sucursales.find((s) => s.id === abonado.sucursalId);
   const abonadoId = abonado.id;
 
   function toggleSeleccion(clave: string) {
@@ -110,14 +174,34 @@ export default function RegistrarPagoPage() {
     setSeleccionados(new Set(periodosPendientes.map(clavePeriodo)));
   }
 
-  function handleSubmit(e: FormEvent) {
+  async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     if (seleccionados.size === 0) {
       mostrarToast("Seleccioná al menos un período para registrar el pago", "error");
       return;
     }
-    mostrarToast(`Pago de ${formatPesos(subtotal)} registrado correctamente`, "exito");
-    navigate(`/abonados/${abonadoId}`);
+
+    const periodos = periodosPendientes
+      .filter((p) => seleccionados.has(clavePeriodo(p)))
+      .map((p) => ({ mes: p.mes, anio: p.anio }));
+
+    setEnviando(true);
+    try {
+      await apiPost(`/abonados/${abonadoId}/pagos`, {
+        periodos,
+        monto: parsearMonto(monto),
+        metodoPago,
+        fecha,
+        comprobante: comprobante || undefined,
+        observaciones: observaciones || undefined,
+      });
+      mostrarToast(`Pago de ${formatPesos(subtotal)} registrado correctamente`, "exito");
+      navigate(`/abonados/${abonadoId}`);
+    } catch (err) {
+      mostrarToast(err instanceof ApiError ? err.message : "No se pudo registrar el pago", "error");
+    } finally {
+      setEnviando(false);
+    }
   }
 
   return (
@@ -262,6 +346,12 @@ export default function RegistrarPagoPage() {
             <span className="text-sm text-muted">Subtotal seleccionado</span>
             <span className="font-mono tabular-nums text-lg font-bold text-ink">{formatPesos(subtotal)}</span>
           </div>
+
+          {mesActualConRecargo !== null && (
+            <p className="text-xs text-warning">
+              El período más reciente incluye recargo por mora según el día de hoy ({formatPesos(mesActualConRecargo)}).
+            </p>
+          )}
         </section>
 
         {/* Formulario de pago */}
@@ -358,10 +448,11 @@ export default function RegistrarPagoPage() {
                 <div className="flex flex-col gap-2">
                   <button
                     type="submit"
-                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-primary py-3.5 text-sm font-bold text-surface shadow-lg transition-all hover:bg-primary-hover active:scale-[0.98]"
+                    disabled={enviando}
+                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-primary py-3.5 text-sm font-bold text-surface shadow-lg transition-all hover:bg-primary-hover active:scale-[0.98] disabled:opacity-60"
                   >
-                    <CheckCircle2 size={18} />
-                    Confirmar pago
+                    {enviando ? <Loader2 size={18} className="animate-spin" /> : <CheckCircle2 size={18} />}
+                    {enviando ? "Registrando..." : "Confirmar pago"}
                   </button>
                   <button
                     type="button"

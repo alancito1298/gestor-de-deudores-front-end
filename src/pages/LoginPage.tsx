@@ -88,7 +88,7 @@ export default function LoginPage() {
           </button>
 
           <p className="text-center text-xs text-faint">
-            Demo: un email con "admin" ingresa como Administrador. Contraseña: 1234
+            Ingresá con las credenciales de tu cuenta de Delco.
           </p>
         </form>
       </div>

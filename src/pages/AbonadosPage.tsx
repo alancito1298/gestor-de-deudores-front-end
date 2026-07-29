@@ -1,13 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Ban, CheckCircle2, Eye, FilterX, Receipt, UserPlus, Users } from "lucide-react";
-import { abonados, sucursales } from "@/data/mock";
-import type { Abonado, EstadoDeuda } from "@/types";
+import { Ban, CheckCircle2, Eye, FilterX, Loader2, Receipt, Users } from "lucide-react";
+import type { Abonado, EstadoDeuda, RespuestaPaginada, Sucursal } from "@/types";
 import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/context/ToastContext";
-import { useFiltradoPorRol } from "@/hooks/useFiltradoPorRol";
-import { usePaginacion } from "@/hooks/usePaginacion";
-import { useOrdenamiento } from "@/hooks/useOrdenamiento";
+import { apiDownload, apiGet, apiPost, ApiError, construirQueryString, descargarBlob } from "@/lib/api";
 import { formatPesos } from "@/utils/format";
 import { ESTADOS_CONFIG } from "@/utils/estados";
 import TablaBase from "@/components/ui/TablaBase";
@@ -35,37 +32,13 @@ const LEYENDA = [
   { color: "bg-error-soft", label: "Deuda 3+ meses" },
 ];
 
-function exportarCsv(datos: Abonado[]) {
-  const encabezado = ["Abonumero", "Nombre", "Calle", "Estado", "Deuda", "Saldo", "Observaciones"];
-  const filas = datos.map((a) => [
-    a.abonumero,
-    a.nombre,
-    a.calle,
-    a.activo ? "Activo" : "Suspendido",
-    ESTADOS_CONFIG[a.estado].label,
-    a.saldoActual,
-    a.observaciones ?? "",
-  ]);
-  const csv = [encabezado, ...filas].map((fila) => fila.map((v) => `"${v}"`).join(",")).join("\n");
-  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = `abonados-${new Date().toISOString().slice(0, 10)}.csv`;
-  link.click();
-  URL.revokeObjectURL(url);
-}
-
 export default function AbonadosPage() {
   const { esAdmin } = useAuth();
   const { mostrarToast } = useToast();
   const navigate = useNavigate();
 
-  const abonadosDeRol = useFiltradoPorRol(abonados);
-  const opcionesCalle = useMemo(
-    () => Array.from(new Set(abonadosDeRol.map((a) => a.calle.replace(/\s+\d+$/, "")))).sort(),
-    [abonadosDeRol]
-  );
+  const [sucursales, setSucursales] = useState<Sucursal[]>([]);
+  const [calles, setCalles] = useState<string[]>([]);
 
   const [busqueda, setBusqueda] = useState("");
   const [filtroDeuda, setFiltroDeuda] = useState("");
@@ -74,6 +47,30 @@ export default function AbonadosPage() {
   const [filtroCalle, setFiltroCalle] = useState("");
   const [saldoMin, setSaldoMin] = useState("");
   const [saldoMax, setSaldoMax] = useState("");
+  const [sinPagarUltimoMes, setSinPagarUltimoMes] = useState(false);
+
+  const [sortBy, setSortBy] = useState("abonumero");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
+  const [paginaActual, setPaginaActual] = useState(1);
+  const [itemsPorPagina, setItemsPorPagina] = useState(20);
+
+  const [datos, setDatos] = useState<Abonado[]>([]);
+  const [total, setTotal] = useState(0);
+  const [totalPaginas, setTotalPaginas] = useState(1);
+  const [cargando, setCargando] = useState(true);
+  const [exportando, setExportando] = useState(false);
+  const [refrescar, setRefrescar] = useState(0);
+
+  useEffect(() => {
+    if (!esAdmin) return;
+    apiGet<Sucursal[]>("/sucursales").then(setSucursales).catch(() => setSucursales([]));
+  }, [esAdmin]);
+
+  useEffect(() => {
+    apiGet<string[]>(`/abonados/calles${construirQueryString({ sucursalId: filtroSucursal })}`)
+      .then(setCalles)
+      .catch(() => setCalles([]));
+  }, [filtroSucursal]);
 
   function limpiarFiltros() {
     setBusqueda("");
@@ -83,34 +80,110 @@ export default function AbonadosPage() {
     setFiltroCalle("");
     setSaldoMin("");
     setSaldoMax("");
+    setSinPagarUltimoMes(false);
   }
-
-  const datosFiltrados = useMemo(() => {
-    const texto = busqueda.trim().toLowerCase();
-    const min = saldoMin ? Number(saldoMin) : null;
-    const max = saldoMax ? Number(saldoMax) : null;
-
-    return abonadosDeRol.filter((a) => {
-      const coincideTexto =
-        !texto || a.nombre.toLowerCase().includes(texto) || a.abonumero.includes(texto) || a.calle.toLowerCase().includes(texto);
-      const coincideDeuda = !filtroDeuda || a.estado === filtroDeuda;
-      const coincideSucursal = !filtroSucursal || a.sucursalId === filtroSucursal;
-      const coincideActivo = !filtroActivo || (filtroActivo === "activo" ? a.activo : !a.activo);
-      const coincideCalle = !filtroCalle || a.calle.startsWith(filtroCalle);
-      const coincideMin = min === null || a.saldoActual >= min;
-      const coincideMax = max === null || a.saldoActual <= max;
-      return coincideTexto && coincideDeuda && coincideSucursal && coincideActivo && coincideCalle && coincideMin && coincideMax;
-    });
-  }, [abonadosDeRol, busqueda, filtroDeuda, filtroSucursal, filtroActivo, filtroCalle, saldoMin, saldoMax]);
-
-  const { datosOrdenados, columnaOrden, direccion, ordenarPor } = useOrdenamiento(datosFiltrados);
-  const { datosPagina, paginaActual, totalPaginas, totalItems, itemsPorPagina, setPaginaActual, setItemsPorPagina, desde, hasta } =
-    usePaginacion(datosOrdenados, 20);
 
   useEffect(() => {
     setPaginaActual(1);
+  }, [busqueda, filtroDeuda, filtroSucursal, filtroActivo, filtroCalle, saldoMin, saldoMax, sinPagarUltimoMes]);
+
+  useEffect(() => {
+    let cancelado = false;
+    setCargando(true);
+
+    const query = construirQueryString({
+      sucursalId: filtroSucursal,
+      estado: filtroDeuda,
+      activo: filtroActivo ? filtroActivo === "activo" : undefined,
+      calle: filtroCalle,
+      busqueda,
+      saldoMin: saldoMin ? Number(saldoMin) : undefined,
+      saldoMax: saldoMax ? Number(saldoMax) : undefined,
+      sinPagarUltimoMes: sinPagarUltimoMes || undefined,
+      page: paginaActual,
+      pageSize: itemsPorPagina,
+      sortBy,
+      sortDir,
+    });
+
+    apiGet<RespuestaPaginada<Abonado>>(`/abonados${query}`)
+      .then((res) => {
+        if (cancelado) return;
+        setDatos(res.data);
+        setTotal(res.total);
+        setTotalPaginas(res.totalPages);
+      })
+      .catch((err: unknown) => {
+        if (cancelado) return;
+        mostrarToast(err instanceof ApiError ? err.message : "No se pudo cargar el listado de abonados", "error");
+      })
+      .finally(() => {
+        if (!cancelado) setCargando(false);
+      });
+
+    return () => {
+      cancelado = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [busqueda, filtroDeuda, filtroSucursal, filtroActivo, filtroCalle, saldoMin, saldoMax]);
+  }, [busqueda, filtroDeuda, filtroSucursal, filtroActivo, filtroCalle, saldoMin, saldoMax, sinPagarUltimoMes, paginaActual, itemsPorPagina, sortBy, sortDir, refrescar]);
+
+  async function toggleSuspension(a: Abonado) {
+    if (a.suspendido) {
+      if (!window.confirm(`¿Reactivar el servicio de "${a.nombre}"?`)) return;
+      try {
+        await apiPost(`/abonados/${a.id}/reactivar`);
+        mostrarToast("Servicio reactivado", "exito");
+        setRefrescar((v) => v + 1);
+      } catch (err) {
+        mostrarToast(err instanceof ApiError ? err.message : "No se pudo reactivar el servicio", "error");
+      }
+      return;
+    }
+
+    const motivo = window.prompt(`Motivo de suspensión para "${a.nombre}" (opcional):`);
+    if (motivo === null) return;
+    try {
+      await apiPost(`/abonados/${a.id}/suspender`, { motivo: motivo || undefined });
+      mostrarToast("Servicio suspendido", "exito");
+      setRefrescar((v) => v + 1);
+    } catch (err) {
+      mostrarToast(err instanceof ApiError ? err.message : "No se pudo suspender el servicio", "error");
+    }
+  }
+
+  function ordenarPor(columna: string) {
+    if (columna === sortBy) {
+      setSortDir((d) => (d === "asc" ? "desc" : "asc"));
+    } else {
+      setSortBy(columna);
+      setSortDir("asc");
+    }
+  }
+
+  async function exportar() {
+    setExportando(true);
+    try {
+      const query = construirQueryString({
+        sucursalId: filtroSucursal,
+        estado: filtroDeuda,
+        activo: filtroActivo ? filtroActivo === "activo" : undefined,
+        calle: filtroCalle,
+        busqueda,
+        saldoMin: saldoMin ? Number(saldoMin) : undefined,
+        saldoMax: saldoMax ? Number(saldoMax) : undefined,
+        sinPagarUltimoMes: sinPagarUltimoMes || undefined,
+      });
+      const blob = await apiDownload(`/abonados/export${query}`);
+      descargarBlob(blob, `abonados-${new Date().toISOString().slice(0, 10)}.xlsx`);
+    } catch (err) {
+      mostrarToast(err instanceof ApiError ? err.message : "No se pudo exportar el listado", "error");
+    } finally {
+      setExportando(false);
+    }
+  }
+
+  const desde = total === 0 ? 0 : (paginaActual - 1) * itemsPorPagina + 1;
+  const hasta = Math.min(paginaActual * itemsPorPagina, total);
 
   const columnas: ColumnaTabla<Abonado>[] = [
     {
@@ -126,7 +199,6 @@ export default function AbonadosPage() {
       render: (a) => (
         <div>
           <p className="font-semibold text-ink">{a.nombre}</p>
-          <p className="text-[11px] text-faint">ID: {a.id}</p>
         </div>
       ),
     },
@@ -208,6 +280,17 @@ export default function AbonadosPage() {
               <Receipt size={17} />
             </button>
           )}
+          <button
+            type="button"
+            title={a.suspendido ? "Reactivar servicio" : "Suspender servicio"}
+            onClick={(e) => {
+              e.stopPropagation();
+              toggleSuspension(a);
+            }}
+            className={`rounded-full p-2 hover:bg-error-bg ${a.suspendido ? "text-success" : "text-error-soft"}`}
+          >
+            {a.suspendido ? <CheckCircle2 size={17} /> : <Ban size={17} />}
+          </button>
         </div>
       ),
     },
@@ -224,15 +307,7 @@ export default function AbonadosPage() {
           <p className="mt-0.5 text-sm text-muted">Abonados con acción pendiente</p>
         </div>
         <div className="flex gap-2">
-          <BotonExportar onClick={() => exportarCsv(datosOrdenados)} disabled={datosOrdenados.length === 0} />
-          <button
-            type="button"
-            onClick={() => mostrarToast("Función en desarrollo", "info")}
-            className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-sm font-medium text-surface hover:bg-primary-hover"
-          >
-            <UserPlus size={15} />
-            Nuevo abonado
-          </button>
+          <BotonExportar onClick={exportar} disabled={total === 0 || exportando} texto={exportando ? "Exportando..." : "Exportar"} />
         </div>
       </div>
 
@@ -260,7 +335,7 @@ export default function AbonadosPage() {
           <SelectFiltro
             label="Calle / Zona"
             valor={filtroCalle}
-            opciones={opcionesCalle.map((c) => ({ value: c, label: c }))}
+            opciones={calles.map((c) => ({ value: c, label: c }))}
             onCambiar={setFiltroCalle}
             placeholder="Todas las calles"
           />
@@ -270,6 +345,15 @@ export default function AbonadosPage() {
           <div className="w-full sm:max-w-xs">
             <RangoNumerico label="Rango de saldo ($)" min={saldoMin} max={saldoMax} onCambiarMin={setSaldoMin} onCambiarMax={setSaldoMax} />
           </div>
+          <label className="flex w-full flex-1 cursor-pointer items-center gap-2 text-sm text-text">
+            <input
+              type="checkbox"
+              checked={sinPagarUltimoMes}
+              onChange={(e) => setSinPagarUltimoMes(e.target.checked)}
+              className="h-4 w-4 rounded border-border-strong text-primary focus:ring-primary-border"
+            />
+            No pagaron el último mes
+          </label>
           <button
             type="button"
             onClick={limpiarFiltros}
@@ -284,7 +368,7 @@ export default function AbonadosPage() {
       {/* Resumen */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-1">
         <span className="text-sm text-muted">
-          Mostrando <span className="font-semibold text-ink">{totalItems}</span> abonados registrados
+          Mostrando <span className="font-semibold text-ink">{total}</span> abonados registrados
         </span>
         <div className="flex items-center gap-4 text-xs font-medium text-muted">
           {LEYENDA.map((item) => (
@@ -296,27 +380,37 @@ export default function AbonadosPage() {
         </div>
       </div>
 
-      <TablaBase
-        columnas={columnas}
-        datos={datosPagina}
-        claveFila={(a) => a.id}
-        columnaOrden={columnaOrden}
-        direccion={direccion}
-        onOrdenar={ordenarPor}
-        onClickFila={(a) => navigate(`/abonados/${a.id}`)}
-        mensajeVacio="No se encontraron abonados con esos filtros"
-      />
+      {cargando ? (
+        <div className="flex items-center justify-center gap-2 rounded-xl border border-border bg-surface py-16 text-muted">
+          <Loader2 size={18} className="animate-spin" />
+          Cargando abonados...
+        </div>
+      ) : (
+        <TablaBase
+          columnas={columnas}
+          datos={datos}
+          claveFila={(a) => a.id}
+          columnaOrden={sortBy}
+          direccion={sortDir}
+          onOrdenar={ordenarPor}
+          onClickFila={(a) => navigate(`/abonados/${a.id}`)}
+          mensajeVacio="No se encontraron abonados con esos filtros"
+        />
+      )}
 
-      {totalItems > 0 && (
+      {total > 0 && (
         <Paginacion
           paginaActual={paginaActual}
           totalPaginas={totalPaginas}
-          totalItems={totalItems}
+          totalItems={total}
           itemsPorPagina={itemsPorPagina}
           desde={desde}
           hasta={hasta}
           onCambiarPagina={setPaginaActual}
-          onCambiarItemsPorPagina={setItemsPorPagina}
+          onCambiarItemsPorPagina={(cantidad) => {
+            setItemsPorPagina(cantidad);
+            setPaginaActual(1);
+          }}
         />
       )}
     </div>

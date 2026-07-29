@@ -10,12 +10,15 @@ import ImportarPage from "@/pages/ImportarPage";
 import HistorialImportsPage from "@/pages/HistorialImportsPage";
 import SucursalesPage from "@/pages/SucursalesPage";
 import UsuariosPage from "@/pages/UsuariosPage";
+import ConfiguracionPage from "@/pages/ConfiguracionPage";
+import DescargaPublicaPage from "@/pages/DescargaPublicaPage";
 import NotFoundPage from "@/pages/NotFoundPage";
 
 function App() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/descarga" element={<DescargaPublicaPage />} />
 
       {/* Rutas protegidas con layout */}
       <Route element={<RutaProtegida />}>
@@ -25,6 +28,7 @@ function App() {
             <Route path="/dashboard" element={<DashboardPage />} />
             <Route path="/sucursales" element={<SucursalesPage />} />
             <Route path="/usuarios" element={<UsuariosPage />} />
+            <Route path="/configuracion" element={<ConfiguracionPage />} />
           </Route>
 
           {/* Ambos roles */}

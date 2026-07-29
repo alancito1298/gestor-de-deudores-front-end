@@ -1,4 +1,4 @@
-import { Building2, Clock, LayoutDashboard, Upload, UserPlus, Users, type LucideIcon } from "lucide-react";
+import { Building2, Clock, LayoutDashboard, Settings, Upload, UserPlus, Users, type LucideIcon } from "lucide-react";
 
 export interface NavItem {
   path: string;
@@ -15,4 +15,5 @@ export const NAV_ITEMS: NavItem[] = [
   { path: "/imports", label: "Historial", labelCorto: "Historial", icon: Clock, soloAdmin: false },
   { path: "/sucursales", label: "Sucursales", labelCorto: "Sucursales", icon: Building2, soloAdmin: true },
   { path: "/usuarios", label: "Usuarios", labelCorto: "Usuarios", icon: UserPlus, soloAdmin: true },
+  { path: "/configuracion", label: "Configuración", labelCorto: "Config.", icon: Settings, soloAdmin: true },
 ];

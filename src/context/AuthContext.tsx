@@ -1,7 +1,8 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
-import type { Rol, Usuario } from "@/types";
+import type { Usuario } from "@/types";
+import { apiGet, apiPost, clearToken, registrarManejadorNoAutorizado, setToken } from "@/lib/api";
 
 interface AuthContextValue {
   usuario: Usuario | null;
@@ -12,33 +13,12 @@ interface AuthContextValue {
   logout: () => void;
 }
 
-const AuthContext = createContext<AuthContextValue | undefined>(undefined);
-
-const STORAGE_KEY = "gestion-deudores:usuario";
-
-function construirUsuarioMock(email: string): Usuario {
-  const esAdmin = email.toLowerCase().includes("admin");
-
-  if (esAdmin) {
-    return {
-      id: "u-admin",
-      nombre: "Daniel Delfino",
-      email,
-      rol: "ADMIN" as Rol,
-      sucursalId: null,
-      activo: true,
-    };
-  }
-
-  return {
-    id: "u-cobranza-1",
-    nombre: "María García",
-    email,
-    rol: "COBRANZA" as Rol,
-    sucursalId: "1",
-    activo: true,
-  };
+interface LoginResponse {
+  token: string;
+  usuario: Usuario;
 }
+
+const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
@@ -46,32 +26,39 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [cargando, setCargando] = useState(true);
 
   useEffect(() => {
-    const guardado = localStorage.getItem(STORAGE_KEY);
-    if (guardado) {
+    registrarManejadorNoAutorizado(() => setUsuario(null));
+  }, []);
+
+  useEffect(() => {
+    let cancelado = false;
+
+    async function validarSesion() {
       try {
-        setUsuario(JSON.parse(guardado) as Usuario);
+        const data = await apiGet<Usuario>("/auth/me");
+        if (!cancelado) setUsuario(data);
       } catch {
-        localStorage.removeItem(STORAGE_KEY);
+        clearToken();
+        if (!cancelado) setUsuario(null);
+      } finally {
+        if (!cancelado) setCargando(false);
       }
     }
-    setCargando(false);
+
+    validarSesion();
+    return () => {
+      cancelado = true;
+    };
   }, []);
 
   async function login(email: string, password: string): Promise<void> {
-    await new Promise((resolve) => setTimeout(resolve, 800));
-
-    if (password !== "1234") {
-      throw new Error("Credenciales inválidas");
-    }
-
-    const nuevoUsuario = construirUsuarioMock(email);
-    setUsuario(nuevoUsuario);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(nuevoUsuario));
+    const data = await apiPost<LoginResponse>("/auth/login", { email, password });
+    setToken(data.token);
+    setUsuario(data.usuario);
   }
 
   function logout(): void {
     setUsuario(null);
-    localStorage.removeItem(STORAGE_KEY);
+    clearToken();
     navigate("/login");
   }
 
